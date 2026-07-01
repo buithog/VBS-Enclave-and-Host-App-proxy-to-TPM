@@ -79,6 +79,30 @@ void Log(ENCLAVE_HOST_INFO* info, const char* msg)
     }
 }
 
+// Read the TPM responseCode (UINT32 BE at offset 6: after tag(2)+responseSize(4)).
+uint32_t ReadRespRc(const ENCLAVE_HOST_INFO* info)
+{
+    if (!info || info->ResponseLen < 10) return 0xFFFFFFFFu;
+    const uint8_t* b = info->ResponseBuffer;
+    return ((uint32_t)b[6] << 24) | ((uint32_t)b[7] << 16) | ((uint32_t)b[8] << 8) | b[9];
+}
+
+// Write "<prefix> <hex bytes...>" into the diagnostic buffer (for response dumps).
+void LogHex(ENCLAVE_HOST_INFO* info, const char* prefix, const uint8_t* data, uint32_t n)
+{
+    static const char hx[] = "0123456789ABCDEF";
+    char* d = info->Diagnostic;
+    uint32_t cap = (uint32_t)sizeof(info->Diagnostic), o = 0;
+    while (o + 1 < cap && *prefix) d[o++] = *prefix++;
+    if (o + 1 < cap) d[o++] = ' ';
+    for (uint32_t i = 0; i < n && o + 3 < cap; ++i) {
+        d[o++] = hx[(data[i] >> 4) & 0xF];
+        d[o++] = hx[data[i] & 0xF];
+        d[o++] = ' ';
+    }
+    d[o < cap ? o : cap - 1] = 0;
+}
+
 // Stage a command into the host-visible transport buffer and request submission.
 void RequestSubmit(ENCLAVE_HOST_INFO* info, const uint8_t* cmd, uint32_t len)
 {
@@ -142,8 +166,14 @@ static void RunStep(ENCLAVE_HOST_INFO* info)
     // ---- Step 2: parse StartAuthSession, build RSA_Decrypt -------------
     case 2: {
         info->Phase = PHASE_RSA_DECRYPT;
+        info->ResponseRc = ReadRespRc(info);
         if (!SessionFinishStartAuth(&st.session, info->ResponseBuffer, info->ResponseLen)) {
-            Log(info, "parse StartAuthSession failed"); info->DemoSuccess = 0; info->Action = ACTION_DONE; return;
+            // rc 0x80280400 = TBS TPM_E_COMMAND_BLOCKED. Dump the COMMAND bytes so we
+            // can verify the StartAuthSession structure (rule out malformation vs a
+            // genuine TBS policy block).
+            LogHex(info, "StartAuth CMD bytes:", info->CommandBuffer,
+                   info->CommandLen < 80 ? info->CommandLen : 80);
+            info->DemoSuccess = 0; info->Action = ACTION_DONE; return;
         }
 
         // Encrypt the PoC plaintext to the TPM key (RSA-OAEP, empty label).
@@ -171,11 +201,14 @@ static void RunStep(ENCLAVE_HOST_INFO* info)
 
     // ---- Step 3: parse RSA_Decrypt, recover plaintext, flush key -------
     case 3: {
+        info->ResponseRc = ReadRespRc(info);
         uint8_t plain[MAX_RSA_KEY_BYTES];
         uint32_t plainLen = 0;
         if (!SessionFinishRsaDecrypt(&st.session, info->ResponseBuffer, info->ResponseLen,
                                      plain, sizeof(plain), &plainLen)) {
-            Log(info, "parse RSA_Decrypt failed"); info->DemoSuccess = 0; info->Action = ACTION_DONE; return;
+            LogHex(info, "RSA_Decrypt fail (rc shown on 'last TPM rc'):", info->ResponseBuffer,
+                   info->ResponseLen < 48 ? info->ResponseLen : 48);
+            info->DemoSuccess = 0; info->Action = ACTION_DONE; return;
         }
         // Publish the recovered plaintext (host may READ it here, but it was
         // never present in any transport buffer in the clear).

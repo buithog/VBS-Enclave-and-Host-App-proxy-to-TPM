@@ -34,6 +34,12 @@ ARM64/
 # NuGet packages (restored via `nuget restore` / VS package restore)
 packages/
 
+# Signing secrets (dev certs / private keys — NEVER commit)
+*.pfx
+*.pvk
+*.cer
+*.key
+
 # OS junk
 Thumbs.db
 .DS_Store

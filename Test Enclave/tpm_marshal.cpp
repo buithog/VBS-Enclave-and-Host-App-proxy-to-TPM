@@ -115,10 +115,13 @@ uint32_t TpmParseResponseHeader(TpmReader* r, uint16_t* tagOut, uint32_t* paramS
 namespace tpmm {
 
 // Fixed TPMT_PUBLIC body for an unrestricted RSA-2048 decryption key.
-// nameAlg=SHA256; attrs=decrypt|fixedTPM|fixedParent|sensitiveDataOrigin|userWithAuth;
-// authPolicy empty; symmetric=NULL; scheme=NULL; keyBits=2048; exponent=0(=65537);
-// unique (modulus) empty in the COMMAND (TPM generates it).
-static const uint8_t kRsaPublicBody[20] = {
+//   type=RSA; nameAlg=SHA256; attrs=decrypt|fixedTPM|fixedParent|sensitiveDataOrigin|userWithAuth;
+//   authPolicy empty; symmetric=NULL; scheme=NULL; keyBits=2048; exponent=0(=65537);
+//   unique (modulus) empty in the COMMAND (TPM generates it).
+// NOTE: TPMT_PUBLIC starts with the `type` selector (TPMI_ALG_PUBLIC); omitting it
+// makes the TPM read nameAlg as the type and reject with TPM_RC_TYPE.
+static const uint8_t kRsaPublicBody[22] = {
+    0x00, 0x01,                               // type = TPM_ALG_RSA
     0x00, 0x0B,                               // nameAlg = SHA256
     0x00, 0x02, 0x00, 0x72,                   // objectAttributes = 0x00020072
     0x00, 0x00,                               // authPolicy.size = 0
@@ -184,15 +187,16 @@ bool ParseCreatePrimary(const uint8_t* resp, uint32_t respLen, CreatePrimaryResu
     // outPublic (TPM2B_PUBLIC) begins here.
     uint32_t bodyStart = r.pos;
     uint16_t pubSize = TpmGet16(&r);            // outPublic.size
-    if (pubSize < 20 || !r.ok) return false;
+    if (pubSize < 22 || !r.ok) return false;
 
     const uint8_t* body = resp + r.pos;         // TPMT_PUBLIC bytes
-    uint16_t nameAlg = (uint16_t)((body[0] << 8) | body[1]);
+    // body[0..1] = type (RSA); nameAlg follows at body[2..3].
+    uint16_t nameAlg = (uint16_t)((body[2] << 8) | body[3]);
 
-    // Walk to the modulus inside TPMS_RSA_PARMS / unique.
-    //   nameAlg(2) + attrs(4) + authPolicy(2B) + symmetric(2=NULL) +
-    //   scheme(2=NULL) + keyBits(2) + exponent(4) + unique.size(2)
-    uint32_t o = 2 + 4 + 2;                      // after authPolicy(empty)
+    // Walk to the modulus inside TPMS_RSA_PARMS / unique:
+    //   type(2) + nameAlg(2) + attrs(4) + authPolicy(2B) +
+    //   symmetric(2=NULL) + scheme(2=NULL) + keyBits(2) + exponent(4) + unique.size(2)
+    uint32_t o = 2 + 2 + 4 + 2;                  // type+nameAlg+attrs+authPolicy(empty)
     o += 2 + 2 + 2 + 4;                          // symmetric+scheme+keyBits+exponent
     if (o + 2 > pubSize) return false;
     uint16_t modLen = (uint16_t)((body[o] << 8) | body[o + 1]);

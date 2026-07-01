@@ -123,5 +123,6 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
     if (hr == HRESULT_FROM_WIN32(ERROR_INVALID_IMAGE_HASH)) {
         wprintf(L"If you developer-signed the DLL, enable test signing (bcdedit /set testsigning on).\n");
     }
+	Sleep(10000); // Give the user a moment to read the output before the console closes.    
     return SUCCEEDED(hr) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
