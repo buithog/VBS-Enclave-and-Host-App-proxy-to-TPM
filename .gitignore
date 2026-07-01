@@ -1,0 +1,39 @@
+# Build output directories
+[Bb]in/
+[Oo]bj/
+x64/
+x86/
+Debug/
+Release/
+ARM64/
+
+# Visual Studio working files
+.vs/
+*.user
+*.suo
+*.userprefs
+*.aps
+*.tlog
+*.lastbuildstate
+*.unsuccessfulbuild
+*.VC.db
+*.VC.opendb
+
+# Build artifacts
+*.pdb
+*.exe
+*.dll
+*.exp
+*.lib
+*.ilk
+*.idb
+*.obj
+*.iobj
+*.ipdb
+
+# NuGet packages (restored via `nuget restore` / VS package restore)
+packages/
+
+# OS junk
+Thumbs.db
+.DS_Store
